@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GENESIS QUANTUM - Web3 3D Ethereum Wallet Dashboard</title>
+    
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;800;900&family=Rajdhani:wght@400;500;600;700&family=Fira+Code:wght@400;500;600&display=swap" rel="stylesheet">
+    
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Stylesheet -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+    
+    <!-- Three.js (3D WebGL Engine) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <!-- 3D Canvas Background Layer -->
+    <div id="canvas-container"></div>
+    <div class="cyber-grid"></div>
+    <div class="glow-overlay"></div>
+
+    <!-- Application Shell with Sidebar Layout -->
+    <div class="app-layout">
+        
+        <!-- SIDEBAR NAVIGATION -->
+        <aside class="hud-sidebar">
+            <div class="sidebar-brand">
+                <div class="brand-logo">
+                    <i class="fa-solid fa-atom fa-spin-pulse"></i>
+                </div>
+                <div class="brand-text">
+                    <h2>GENESIS</h2>
+                    <span>QUANTUM WEB3</span>
+                </div>
+            </div>
+
+            <nav class="sidebar-nav">
+                <button class="nav-item active" data-tab="tab-dashboard">
+                    <i class="fa-solid fa-chart-line"></i> Dashboard
+                </button>
+                <button class="nav-item" data-tab="tab-wallet">
+                    <i class="fa-solid fa-wallet"></i> Wallet Keys & Gen
+                </button>
+                <button class="nav-item" data-tab="tab-explorer">
+                    <i class="fa-solid fa-magnifying-glass-dollar"></i> Address Explorer
+                </button>
+                <button class="nav-item" data-tab="tab-send">
+                    <i class="fa-solid fa-paper-plane"></i> Send ETH / Create Tx
+                </button>
+                <button class="nav-item" data-tab="tab-history">
+                    <i class="fa-solid fa-list-check"></i> Transactions History
+                </button>
+                <button class="nav-item" data-tab="tab-network">
+                    <i class="fa-solid fa-network-wired"></i> Network Status
+                </button>
+                <button class="nav-item" data-tab="tab-3d-controls">
+                    <i class="fa-solid fa-vr-cardboard"></i> 3D Engine Controls
+                </button>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="net-status-pill" id="sidebar-rpc-pill">
+                    <span class="status-dot green"></span>
+                    <span id="sidebar-net-text">Sepolia Connected</span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- MAIN CONTAINER -->
+        <div class="main-wrapper">
+            
+            <!-- TOP HEADER -->
+            <header class="hud-header">
+                <div class="header-left">
+                    <h1 id="page-title">WALLETS DASHBOARD</h1>
+                    <span class="last-updated" id="last-updated-text">Last Updated: --:--:--</span>
+                </div>
+
+                <div class="header-actions">
+                    <button class="btn-action-icon" id="btn-global-refresh" title="Refresh All Data">
+                        <i class="fa-solid fa-rotate-right"></i> Refresh
+                    </button>
+                    
+                    <div class="header-badge">
+                        <i class="fa-brands fa-ethereum"></i>
+                        <span id="header-chain-id">Chain #11155111</span>
+                    </div>
+
+                    <div class="header-badge">
+                        <i class="fa-solid fa-cube"></i>
+                        <span id="header-latest-block">Block #--</span>
+                    </div>
+                </div>
+            </header>
+
+            <!-- VIEWPORT CONTENT PANES -->
+            <main class="hud-main">
+
+                <!-- TAB 1: DASHBOARD -->
+                <section class="tab-pane active" id="tab-dashboard">
+                    <div class="summary-cards-grid">
+                        <div class="dash-card">
+                            <div class="dash-card-icon cyan"><i class="fa-solid fa-wallet"></i></div>
+                            <div class="dash-card-info">
+                                <span class="dash-card-label">WALLET BALANCE</span>
+                                <div class="dash-card-value glow-cyan">
+                                    <span id="dash-bal-eth">0.000000</span> <small>ETH</small>
+                                </div>
+                                <span class="dash-card-sub" id="dash-bal-wei">0 WEI</span>
+                            </div>
+                        </div>
+
+                        <div class="dash-card">
+                            <div class="dash-card-icon purple"><i class="fa-solid fa-globe"></i></div>
+                            <div class="dash-card-info">
+                                <span class="dash-card-label">NETWORK</span>
+                                <div class="dash-card-value" id="dash-network-name">Sepolia Testnet</div>
+                                <span class="dash-card-sub" id="dash-rpc-endpoint">1rpc.io/sepolia</span>
+                            </div>
+                        </div>
+
+                        <div class="dash-card">
+                            <div class="dash-card-icon green"><i class="fa-solid fa-signal"></i></div>
+                            <div class="dash-card-info">
+                                <span class="dash-card-label">CONNECTION STATUS</span>
+                                <div class="dash-card-value green-text" id="dash-conn-status">Connected</div>
+                                <span class="dash-card-sub" id="dash-chain-id-sub">Chain ID: 11155111</span>
+                            </div>
+                        </div>
+
+                        <div class="dash-card">
+                            <div class="dash-card-icon gold"><i class="fa-solid fa-cubes"></i></div>
+                            <div class="dash-card-info">
+                                <span class="dash-card-label">LATEST BLOCK</span>
+                                <div class="dash-card-value" id="dash-latest-block">#--</div>
+                                <span class="dash-card-sub">Web3 RPC Sync</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="grid-2col margin-top">
+                        <!-- Loaded Address Card -->
+                        <div class="glass-card">
+                            <div class="card-header">
+                                <h3><i class="fa-solid fa-address-card"></i> Loaded Wallet Overview</h3>
+                            </div>
+                            <div class="card-body">
+                                <div class="field-group">
+                                    <label>Public Wallet Address</label>
+                                    <div class="copy-field">
+                                        <input type="text" id="dash-address-input" readonly value="Loading...">
+                                        <button class="btn-copy" onclick="copyToClipboard('dash-address-input')">
+                                            <i class="fa-regular fa-copy"></i>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="quick-actions">
+                                    <button class="btn-cyber" onclick="switchToTab('tab-send')">
+                                        <i class="fa-solid fa-paper-plane"></i> Send ETH
+                                    </button>
+                                    <button class="btn-cyber btn-outline" onclick="switchToTab('tab-wallet')">
+                                        <i class="fa-solid fa-key"></i> View Keys
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Recent Activity Summary Card -->
+                        <div class="glass-card">
+                            <div class="card-header">
+                                <h3><i class="fa-solid fa-clock-rotate-left"></i> Recent Activity</h3>
+                                <button class="btn-text-link" onclick="switchToTab('tab-history')">View All</button>
+                            </div>
+                            <div class="card-body">
+                                <div class="recent-list" id="dash-recent-list">
+                                    <div class="empty-state">No recent transactions recorded yet.</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- TAB 2: WALLET KEYS & GENERATOR -->
+                <section class="tab-pane" id="tab-wallet">
+                    <!-- Security Warning Callout Banner -->
+                    <div class="security-banner">
+                        <i class="fa-solid fa-shield-cat"></i>
+                        <div class="banner-content">
+                            <h4>SECURITY WARNING: PRIVATE KEY PROTECTION</h4>
+                            <p>Never expose or share your private key with anyone. Genesis Quantum stores keys in your local environment variables and never broadcasts them to external servers.</p>
+                        </div>
+                    </div>
+
+                    <div class="grid-2col">
+                        <!-- Loaded Account Details -->
+                        <div class="glass-card">
+                            <div class="card-header">
+                                <h3><i class="fa-solid fa-vault"></i> Loaded Wallet Keys</h3>
+                                <button class="btn-icon" id="btn-refresh-wallet-tab"><i class="fa-solid fa-rotate-right"></i></button>
+                            </div>
+                            <div class="card-body">
+                                <div class="field-group">
+                                    <label>Public Address (Public Key)</label>
+                                    <div class="copy-field">
+                                        <input type="text" id="wallet-address" readonly value="Loading...">
+                                        <button class="btn-copy" onclick="copyToClipboard('wallet-address')">
+                                            <i class="fa-regular fa-copy"></i>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="field-group">
+                                    <label>Private Key</label>
+                                    <div class="copy-field">
+                                        <input type="password" id="wallet-private-key" readonly value="••••••••••••••••••••••••••••••••••••">
+                                        <button class="btn-toggle" id="btn-toggle-wallet-pk" title="Show/Hide Private Key">
+                                            <i class="fa-solid fa-eye"></i>
+                                        </button>
+                                        <button class="btn-copy" onclick="copyToClipboard('wallet-private-key')">
+                                            <i class="fa-regular fa-copy"></i>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="info-list">
+                                    <div class="info-item">
+                                        <span class="info-title">ETH Balance</span>
+                                        <span class="info-val glow-cyan" id="wallet-bal-eth">0.000000 ETH</span>
+                                    </div>
+                                    <div class="info-item">
+                                        <span class="info-title">Network</span>
+                                        <span class="info-val" id="wallet-network">Sepolia Testnet</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 3D Wallet Generator -->
+                        <div class="glass-card">
+                            <div class="card-header">
+                                <h3><i class="fa-solid fa-wand-magic-sparkles"></i> 3D Quantum Wallet Generator</h3>
+                            </div>
+                            <div class="card-body">
+                                <p class="desc-text">Generate a brand-new random secp256k1 Ethereum keypair using the backend cryptographic engine.</p>
+                                
+                                <div class="form-check">
+                                    <input type="checkbox" id="gen-sign-init" checked>
+                                    <label for="gen-sign-init">Sign initialization message ("Genesis Quantum Wallet Initialized")</label>
+                                </div>
+
+                                <button class="btn-cyber" id="btn-generate-wallet">
+                                    <i class="fa-solid fa-arrows-rotate"></i> GENERATE NEW ETHEREUM WALLET
+                                </button>
+
+                                <div class="gen-output-box" id="gen-output-box" style="margin-top: 20px;">
+                                    <div class="field-group">
+                                        <label>New Address</label>
+                                        <div class="copy-field">
+                                            <input type="text" id="gen-output-address" readonly placeholder="Address output...">
+                                            <button class="btn-copy" onclick="copyToClipboard('gen-output-address')">
+                                                <i class="fa-regular fa-copy"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div class="field-group">
+                                        <label>New Private Key</label>
+                                        <div class="copy-field">
+                                            <input type="password" id="gen-output-pk" readonly placeholder="Private key output...">
+                                            <button class="btn-toggle" id="btn-toggle-gen-pk"><i class="fa-solid fa-eye"></i></button>
+                                            <button class="btn-copy" onclick="copyToClipboard('gen-output-pk')">
+                                                <i class="fa-regular fa-copy"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div class="field-group" id="gen-sig-group" style="display:none;">
+                                        <label>Init Signature</label>
+                                        <textarea id="gen-output-sig" readonly rows="2"></textarea>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- TAB 3: ADDRESS EXPLORER -->
+                <section class="tab-pane" id="tab-explorer">
+                    <div class="glass-card wide-card">
+                        <div class="card-header">
+                            <h3><i class="fa-solid fa-magnifying-glass"></i> Ethereum Address Explorer</h3>
+                        </div>
+                        <div class="card-body">
+                            <div class="explorer-input-row">
+                                <input type="text" id="explorer-address-input" class="cyber-input" placeholder="Enter Ethereum Address (0x...)" value="0x9E8d0700C46639e66fe253079A7EB29A9C5c8076">
+                                <button class="btn-cyber" id="btn-explore-address">
+                                    <i class="fa-solid fa-search"></i> CHECK BALANCE
+                                </button>
+                            </div>
+
+                            <div class="explorer-results" id="explorer-results" style="display:none;">
+                                <div class="result-box">
+                                    <div class="res-item">
+                                        <span class="res-label">Queried Address</span>
+                                        <span class="res-val" id="res-address">0x...</span>
+                                    </div>
+                                    <div class="res-item main-res">
+                                        <span class="res-label">Native ETH Balance</span>
+                                        <span class="res-val glow-cyan" id="res-bal-eth">0.000000 ETH</span>
+                                    </div>
+                                    <div class="res-item">
+                                        <span class="res-label">Wei Balance</span>
+                                        <span class="res-val" id="res-bal-wei">0 WEI</span>
+                                    </div>
+                                    <div class="res-item">
+                                        <span class="res-label">Network / Status</span>
+                                        <span class="res-val green-text" id="res-network">Sepolia (Success)</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- TAB 4: SEND ETH & TRANSACTION WIZARD -->
+                <section class="tab-pane" id="tab-send">
+                    <!-- Step Progress Bar -->
+                    <div class="step-wizard-bar">
+                        <div class="wizard-step active" id="wiz-step-1">
+                            <div class="step-num">1</div>
+                            <span>Create</span>
+                        </div>
+                        <div class="wizard-step" id="wiz-step-2">
+                            <div class="step-num">2</div>
+                            <span>Review & Gas</span>
+                        </div>
+                        <div class="wizard-step" id="wiz-step-3">
+                            <div class="step-num">3</div>
+                            <span>Sign Payload</span>
+                        </div>
+                        <div class="wizard-step" id="wiz-step-4">
+                            <div class="step-num">4</div>
+                            <span>Broadcast</span>
+                        </div>
+                        <div class="wizard-step" id="wiz-step-5">
+                            <div class="step-num">5</div>
+                            <span>Receipt</span>
+                        </div>
+                    </div>
+
+                    <div class="grid-2col">
+                        <!-- Create Form -->
+                        <div class="glass-card">
+                            <div class="card-header">
+                                <h3><i class="fa-solid fa-pen-to-square"></i> Transaction Parameters</h3>
+                            </div>
+                            <div class="card-body">
+                                <div class="field-group">
+                                    <label>From Address (Loaded Account)</label>
+                                    <input type="text" id="tx-from-address" class="cyber-input" readonly value="Loading...">
+                                </div>
+
+                                <div class="field-group">
+                                    <label>Recipient Address (To)</label>
+                                    <input type="text" id="tx-to-address" class="cyber-input" placeholder="0x..." value="0x000000000000000000000000000000000000dEaD">
+                                </div>
+
+                                <div class="field-group">
+                                    <label>Amount (ETH)</label>
+                                    <input type="number" id="tx-value-eth" class="cyber-input" step="0.0001" value="0.0001" placeholder="0.001">
+                                </div>
+
+                                <div class="field-group">
+                                    <label>Transaction Mechanism</label>
+                                    <div class="radio-group">
+                                        <label class="radio-label">
+                                            <input type="radio" name="tx-type" value="eip1559" checked>
+                                            <span>EIP-1559 (Type 2 Dynamic Fee)</span>
+                                        </label>
+                                        <label class="radio-label">
+                                            <input type="radio" name="tx-type" value="legacy">
+                                            <span>Legacy (Type 0 Static Gas)</span>
+                                        </label>
+                                    </div>
+                                </div>
+
+                                <div class="action-buttons-row">
+                                    <button class="btn-cyber btn-outline" id="btn-estimate-gas">
+                                        <i class="fa-solid fa-calculator"></i> ESTIMATE GAS
+                                    </button>
+                                    <button class="btn-cyber" id="btn-build-tx">
+                                        <i class="fa-solid fa-cubes-stacked"></i> CREATE PAYLOAD
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Review & Sign Panel -->
+                        <div class="glass-card">
+                            <div class="card-header">
+                                <h3><i class="fa-solid fa-code"></i> Payload Preview & Execution</h3>
+                                <button class="btn-icon" onclick="copyText('tx-payload-json')" title="Copy Payload"><i class="fa-regular fa-copy"></i></button>
+                            </div>
+                            <div class="card-body">
+                                <div class="gas-estimate-box" id="gas-estimate-box" style="display:none; margin-bottom: 15px;">
+                                    <div class="gas-item"><span>Est. Gas:</span> <strong id="est-gas-units">21,000</strong></div>
+                                    <div class="gas-item"><span>Gas Price:</span> <strong id="est-gas-gwei">-- Gwei</strong></div>
+                                    <div class="gas-item"><span>Max Tx Fee:</span> <strong id="est-gas-eth">-- ETH</strong></div>
+                                </div>
+
+                                <pre class="json-viewer" id="tx-payload-json">// Prepared transaction payload JSON will appear here...</pre>
+
+                                <div class="action-buttons-stack" style="margin-top: 15px;">
+                                    <button class="btn-cyber" id="btn-sign-tx" disabled>
+                                        <i class="fa-solid fa-signature"></i> SIGN TRANSACTION
+                                    </button>
+
+                                    <button class="btn-cyber btn-accent pulse-hover" id="btn-open-confirm-modal" disabled>
+                                        <i class="fa-solid fa-tower-broadcast"></i> SIGN & BROADCAST TRANSACTION
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- TAB 5: TRANSACTIONS HISTORY -->
+                <section class="tab-pane" id="tab-history">
+                    <div class="glass-card wide-card">
+                        <div class="card-header">
+                            <h3><i class="fa-solid fa-clock-rotate-left"></i> Persistent Transaction History</h3>
+                            <button class="btn-icon" id="btn-refresh-history"><i class="fa-solid fa-rotate-right"></i></button>
+                        </div>
+                        <div class="card-body">
+                            <div class="table-wrapper">
+                                <table class="cyber-table">
+                                    <thead>
+                                        <tr>
+                                            <th>#</th>
+                                            <th>Timestamp</th>
+                                            <th>Tx Hash</th>
+                                            <th>From</th>
+                                            <th>To</th>
+                                            <th>Amount (ETH)</th>
+                                            <th>Status</th>
+                                            <th>Explorer</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tx-history-tbody">
+                                        <tr><td colspan="8" class="text-center">Loading transaction history...</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- TAB 6: NETWORK & SYSTEM STATUS -->
+                <section class="tab-pane" id="tab-network">
+                    <div class="grid-2col">
+                        <div class="glass-card">
+                            <div class="card-header">
+                                <h3><i class="fa-solid fa-server"></i> RPC Node Configuration</h3>
+                                <button class="btn-cyber" id="btn-test-connection"><i class="fa-solid fa-bolt"></i> TEST CONNECTION</button>
+                            </div>
+                            <div class="card-body">
+                                <div class="info-list">
+                                    <div class="info-item">
+                                        <span class="info-title">RPC Endpoint</span>
+                                        <span class="info-val" id="net-rpc-url">Loading...</span>
+                                    </div>
+                                    <div class="info-item">
+                                        <span class="info-title">Chain ID</span>
+                                        <span class="info-val" id="net-chain-id">Loading...</span>
+                                    </div>
+                                    <div class="info-item">
+                                        <span class="info-title">Web3 Status</span>
+                                        <span class="info-val green-text" id="net-status-text">Connected</span>
+                                    </div>
+                                    <div class="info-item">
+                                        <span class="info-title">Latest Block</span>
+                                        <span class="info-val glow-cyan" id="net-block-num">#--</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Receipts Inspector Card -->
+                        <div class="glass-card">
+                            <div class="card-header">
+                                <h3><i class="fa-solid fa-receipt"></i> Inspect Transaction Receipt</h3>
+                            </div>
+                            <div class="card-body">
+                                <div class="explorer-input-row">
+                                    <input type="text" id="receipt-hash-input" class="cyber-input" placeholder="Tx Hash (0x...)">
+                                    <button class="btn-cyber" id="btn-check-receipt"><i class="fa-solid fa-search"></i> GET RECEIPT</button>
+                                </div>
+
+                                <div class="receipt-results" id="receipt-results" style="display:none;">
+                                    <div class="receipt-grid">
+                                        <div class="rec-card">
+                                            <span class="rec-label">Status</span>
+                                            <span class="rec-val" id="rec-status">--</span>
+                                        </div>
+                                        <div class="rec-card">
+                                            <span class="rec-label">Block</span>
+                                            <span class="rec-val" id="rec-block">--</span>
+                                        </div>
+                                        <div class="rec-card">
+                                            <span class="rec-label">Gas Used</span>
+                                            <span class="rec-val" id="rec-gas">--</span>
+                                        </div>
+                                        <div class="rec-card">
+                                            <span class="rec-label">Fee (ETH)</span>
+                                            <span class="rec-val glow-cyan" id="rec-fee">--</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- TAB 7: 3D ENGINE CONTROLS -->
+                <section class="tab-pane" id="tab-3d-controls">
+                    <div class="glass-card wide-card">
+                        <div class="card-header">
+                            <h3><i class="fa-solid fa-vr-cardboard"></i> 3D Quantum Engine Customization</h3>
+                        </div>
+                        <div class="card-body">
+                            <div class="controls-grid">
+                                <div class="ctrl-group">
+                                    <label>Quantum Core Rotation Speed</label>
+                                    <input type="range" id="ctrl-rot-speed" min="0" max="0.05" step="0.001" value="0.005">
+                                </div>
+
+                                <div class="ctrl-group">
+                                    <label>Particle Field Density</label>
+                                    <input type="range" id="ctrl-particles" min="500" max="5000" step="250" value="2000">
+                                </div>
+
+                                <div class="ctrl-group">
+                                    <label>Wireframe Geometry</label>
+                                    <select id="ctrl-geom-select" class="cyber-select">
+                                        <option value="ico">Icosahedron Lattice</option>
+                                        <option value="torus">Torus Knot Core</option>
+                                        <option value="octa">Octahedron Crystal</option>
+                                    </select>
+                                </div>
+
+                                <div class="ctrl-group">
+                                    <label>Neon Accent Glow</label>
+                                    <select id="ctrl-theme-select" class="cyber-select">
+                                        <option value="cyan">Quantum Cyan (#00f3ff)</option>
+                                        <option value="purple">Plasma Purple (#9d00ff)</option>
+                                        <option value="green">Matrix Green (#00ff99)</option>
+                                        <option value="gold">Solar Gold (#ffaa00)</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+            </main>
+
+            <!-- FOOTER -->
+            <footer class="hud-footer">
+                <span>GENESIS QUANTUM WEB3 WALLET SYSTEM &copy; 2026</span>
+                <div class="footer-links">
+                    <span class="glow-pulse"><i class="fa-solid fa-circle-nodes"></i> Web3 Active</span>
+                    <span><i class="fa-solid fa-shield"></i> EIP-1559 Enabled</span>
+                </div>
+            </footer>
+
+        </div>
+    </div>
+
+    <!-- TRANSACTION CONFIRMATION MODAL -->
+    <div class="modal-overlay" id="confirm-tx-modal">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3><i class="fa-solid fa-triangle-exclamation warning-icon"></i> CONFIRM TRANSACTION BROADCAST</h3>
+                <button class="modal-close" id="btn-close-modal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p class="modal-warning-text">You are about to sign & broadcast a real Ethereum transaction to the network.</p>
+
+                <div class="confirm-details-box">
+                    <div class="detail-row">
+                        <span>Sender Address (From):</span>
+                        <strong id="modal-from">0x...</strong>
+                    </div>
+                    <div class="detail-row">
+                        <span>Recipient Address (To):</span>
+                        <strong id="modal-to">0x...</strong>
+                    </div>
+                    <div class="detail-row">
+                        <span>Transfer Amount:</span>
+                        <strong class="glow-cyan" id="modal-amount">0.0001 ETH</strong>
+                    </div>
+                    <div class="detail-row">
+                        <span>Estimated Gas Limit:</span>
+                        <strong id="modal-gas">21,000</strong>
+                    </div>
+                </div>
+
+                <div class="modal-actions">
+                    <button class="btn-cyber btn-outline" id="btn-cancel-tx">CANCEL</button>
+                    <button class="btn-cyber btn-accent pulse-hover" id="btn-confirm-broadcast">
+                        <i class="fa-solid fa-check"></i> CONFIRM & BROADCAST
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TOAST CONTAINERS -->
+    <div id="toast-container"></div>
+
+    <!-- JavaScript Application -->
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
