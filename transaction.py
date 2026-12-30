@@ -35,8 +35,14 @@ def create_transaction(
     value_wei = provider.to_wei(value_in_ether, "ether")
     
     # Get current nonce for sender
-    nonce = provider.eth.get_transaction_count(from_addr)
+    if provider.eth.chain_id != config.CHAIN_ID:
+        raise ValueError("RPC chain does not match configured chain.")
+    if value_wei < 0:
+        raise ValueError("Transaction amount cannot be negative.")
+    nonce = provider.eth.get_transaction_count(from_addr, "pending")
     chain_id = config.CHAIN_ID
+
+    gas = provider.eth.estimate_gas({"from": from_addr, "to": recipient, "value": value_wei, "data": data})
 
     if is_eip1559:
         # EIP-1559 Gas Estimation
@@ -55,7 +61,7 @@ def create_transaction(
             "nonce": nonce,
             "to": recipient,
             "value": value_wei,
-            "gas": 21000,
+            "gas": gas,
             "maxFeePerGas": max_fee_per_gas,
             "maxPriorityFeePerGas": max_priority_fee,
             "data": data,
@@ -70,7 +76,7 @@ def create_transaction(
             "nonce": nonce,
             "to": recipient,
             "value": value_wei,
-            "gas": 21000,
+            "gas": gas,
             "gasPrice": gas_price,
             "data": data
         }

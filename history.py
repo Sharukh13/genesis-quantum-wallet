@@ -1,67 +1,53 @@
-"""
-Transaction History Persistence Module for GENESIS QUANTUM.
-Saves and retrieves transaction execution records to history.json.
-"""
-
-import os
+"""Local transaction history, updated atomically when a receipt arrives."""
 import json
-from datetime import datetime
+import os
+import tempfile
+from datetime import datetime, timezone
+from threading import RLock
 
 HISTORY_FILE = os.path.join(os.path.dirname(__file__), "history.json")
+_lock = RLock()
 
 
 def load_history():
-    """Loads transaction history list from history.json."""
-    if not os.path.exists(HISTORY_FILE):
-        return []
-    try:
-        with open(HISTORY_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return []
-
-
-def save_transaction(tx_data: dict):
-    """
-    Appends a new transaction record to history.json.
-
-    Args:
-        tx_data (dict): Dictionary containing tx_hash, from, to, amount_eth, status, block_number, network.
-    """
-    history = load_history()
-    
-    record = {
-        "id": len(history) + 1,
-        "timestamp": datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC"),
-        "tx_hash": tx_data.get("tx_hash"),
-        "from": tx_data.get("from"),
-        "to": tx_data.get("to"),
-        "amount_eth": tx_data.get("amount_eth", 0.0),
-        "status": tx_data.get("status", "SUCCESS"),
-        "block_number": tx_data.get("block_number"),
-        "network": tx_data.get("network", "Sepolia Testnet")
-    }
-    
-    # Avoid duplicate tx hashes
-    if not any(item.get("tx_hash") == record["tx_hash"] for item in history if record["tx_hash"]):
-        history.insert(0, record)  # Newest first
+    with _lock:
         try:
-            with open(HISTORY_FILE, "w", encoding="utf-8") as f:
-                json.dump(history, f, indent=2)
-        except Exception as e:
-            print(f"Error saving transaction history: {e}")
-            
-    return record
+            with open(HISTORY_FILE, encoding="utf-8") as file:
+                records = json.load(file)
+            return records if isinstance(records, list) else []
+        except FileNotFoundError:
+            return []
 
 
-if __name__ == "__main__":
-    print("Testing history module...")
-    save_transaction({
-        "tx_hash": "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
-        "from": "0x9E8d0700C46639e66fe253079A7EB29A9C5c8076",
-        "to": "0x000000000000000000000000000000000000dEaD",
-        "amount_eth": 0.001,
-        "status": "SUCCESS",
-        "block_number": 1234567
-    })
-    print(f"Loaded records: {len(load_history())}")
+def save_transaction(tx_data):
+    """Insert or update by hash, preserving the original amount and timestamp."""
+    tx_hash = tx_data.get("tx_hash")
+    if not isinstance(tx_hash, str) or not tx_hash:
+        raise ValueError("Transaction history requires a hash.")
+    with _lock:
+        records = load_history()
+        record = next((item for item in records if str(item.get("tx_hash")).lower() == tx_hash.lower()), None)
+        if record is None:
+            record = {
+                "id": max((item.get("id", 0) for item in records), default=0) + 1,
+                "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+                "tx_hash": tx_hash,
+                "amount_eth": 0.0,
+                "network": "Sepolia Testnet",
+                "status": "PENDING",
+            }
+            records.insert(0, record)
+        for key in ("from", "to", "amount_eth", "status", "block_number", "network"):
+            if key in tx_data and tx_data[key] is not None:
+                record[key] = tx_data[key]
+        directory = os.path.dirname(os.path.abspath(HISTORY_FILE))
+        path = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False) as file:
+                path = file.name
+                json.dump(records, file, indent=2)
+            os.replace(path, HISTORY_FILE)
+        finally:
+            if path and os.path.exists(path):
+                os.unlink(path)
+        return record
