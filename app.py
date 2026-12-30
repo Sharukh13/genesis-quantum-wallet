@@ -4,9 +4,11 @@ Serves the 3D Web Frontend and exposes real Web3 blockchain REST endpoints.
 """
 
 import os
-from datetime import datetime
+import re
+from decimal import Decimal, InvalidOperation
+from urllib.parse import urlsplit
+from datetime import datetime, timezone
 from flask import Flask, render_template, jsonify, request
-from flask_cors import CORS
 from web3 import Web3
 import config
 import wallet
@@ -16,20 +18,69 @@ import wallet_utils
 import history
 
 app = Flask(__name__)
-CORS(app)
+# The signing service is intended only for the local browser.
+app.config["TRUSTED_HOSTS"] = ["localhost", "127.0.0.1", "[::1]"]
+
+
+@app.before_request
+def enforce_local_api():
+    if not request.path.startswith("/api/"):
+        return None
+    origin = request.headers.get("Origin")
+    if origin and origin != request.host_url.rstrip("/"):
+        return jsonify(success=False, error="Cross-origin wallet requests are forbidden."), 403
+    if request.method == "POST" and not request.is_json:
+        return jsonify(success=False, error="Use application/json."), 415
+    return None
+
+
+@app.after_request
+def protect_sensitive_responses(response):
+    if request.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
+
+
+def parse_amount(value):
+    if isinstance(value, bool) or value is None:
+        raise ValueError("Enter a valid non-negative amount.")
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        raise ValueError("Enter a valid non-negative amount.") from None
+    if not amount.is_finite() or amount < 0 or amount.as_tuple().exponent < -18:
+        raise ValueError("Enter a non-negative amount with at most 18 decimals.")
+    if amount >= Decimal(2) ** 256 / Decimal(10**18):
+        raise ValueError("Transaction amount is too large.")
+    return amount
+
+
+def normalize_transaction(payload):
+    if not isinstance(payload, dict):
+        raise ValueError("Transaction payload must be an object.")
+    result = dict(payload)
+    for key in ("chainId", "nonce", "value", "gas", "gasPrice", "maxFeePerGas", "maxPriorityFeePerGas", "type"):
+        if key in result:
+            value = result[key]
+            if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 78:
+                result[key] = int(value)
+            elif type(value) is not int or value < 0:
+                raise ValueError("Invalid transaction numeric field: " + key)
+    if result.get("chainId") != config.CHAIN_ID:
+        raise ValueError("Transaction chain does not match configured network.")
+    return result
+
 
 
 def mask_rpc_url(url: str) -> str:
     """Masks sensitive parameters or API keys in an RPC URL."""
     if not url:
         return ""
-    if "api_key" in url or "infura.io" in url or "alchemy.com" in url:
-        parts = url.split("/")
-        if len(parts) > 3:
-            parts[-1] = "••••••••••••"
-            return "/".join(parts)
-    return url
-
+    parsed = urlsplit(url)
+    # Do not display credentials, query strings, or RPC URL path tokens.
+    return f"{parsed.scheme}://{parsed.hostname or ''}"
 
 @app.route("/")
 def index():
@@ -41,7 +92,7 @@ def index():
 def get_status():
     """Returns network connection status, RPC details, chain ID, and latest block number."""
     try:
-        connected = config.w3.is_connected()
+        connected = config.network_connected()
         latest_block = config.w3.eth.block_number if connected else None
         
         return jsonify({
@@ -54,15 +105,17 @@ def get_status():
             "latest_block": latest_block,
             "web3_connected": connected
         })
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 500
+    except ValueError:
+        return jsonify(success=False, error="Invalid request or configuration."), 400
+    except Exception:
+        return jsonify(success=False, error="Wallet operation failed; check local configuration and RPC connectivity."), 500
 
 
 @app.route("/api/connection/test", methods=["POST"])
 def test_connection():
     """Performs an active RPC ping test to confirm connection status."""
     try:
-        connected = config.w3.is_connected()
+        connected = config.network_connected()
         if connected:
             block_num = config.w3.eth.block_number
             gas_price = config.w3.eth.gas_price
@@ -85,51 +138,53 @@ def test_connection():
                 "error": "Failed to connect to Ethereum RPC endpoint."
             })
     except Exception as e:
-        return jsonify({"success": False, "connected": False, "error": str(e)}), 500
+        return jsonify({"success": False, "connected": False, "error": "RPC connection failed."}), 500
 
 
 @app.route("/api/wallet", methods=["GET"])
 def get_loaded_wallet():
     """Returns loaded account details securely."""
     try:
-        include_pk = request.args.get("show_pk", "false").lower() == "true"
-        connected = config.w3.is_connected()
-        bal_eth = balance.get_balance(config.ACCOUNT_ADDRESS) if connected else 0.0
-        bal_wei = str(config.w3.to_wei(bal_eth, "ether")) if connected else "0"
+        connected = config.network_connected()
+        bal_wei = str(config.w3.eth.get_balance(config.ACCOUNT_ADDRESS)) if connected else "0"
+        bal_eth = float(config.w3.from_wei(int(bal_wei), "ether"))
 
         data = {
             "address": config.ACCOUNT_ADDRESS,
             "public_key": config.ACCOUNT_ADDRESS,
-            "private_key": config.PRIVATE_KEY if include_pk else "••••••••••••••••••••••••••••••••••••",
-            "is_pk_hidden": not include_pk,
+            "is_pk_hidden": True,
             "balance_eth": bal_eth,
             "balance_wei": bal_wei,
             "network": "Sepolia Testnet" if config.CHAIN_ID == 11155111 else f"Chain #{config.CHAIN_ID}",
             "chain_id": config.CHAIN_ID,
             "connection_status": "Connected" if connected else "Disconnected",
-            "last_updated": datetime.utcnow().strftime("%H:%M:%S UTC")
+            "last_updated": datetime.now(timezone.utc).strftime("%H:%M:%S UTC")
         }
         return jsonify({"success": True, "data": data})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 500
+    except ValueError:
+        return jsonify(success=False, error="Invalid request or configuration."), 400
+    except Exception:
+        return jsonify(success=False, error="Wallet operation failed; check local configuration and RPC connectivity."), 500
 
 
 @app.route("/api/wallet/balance", methods=["GET"])
 def get_wallet_balance():
     """Returns current ETH balance for loaded account with timestamp."""
     try:
-        bal_eth = balance.get_balance(config.ACCOUNT_ADDRESS)
-        bal_wei = str(config.w3.to_wei(bal_eth, "ether"))
+        bal_wei = str(config.w3.eth.get_balance(config.ACCOUNT_ADDRESS))
+        bal_eth = float(config.w3.from_wei(int(bal_wei), "ether"))
         
         return jsonify({
             "success": True,
             "address": config.ACCOUNT_ADDRESS,
             "balance_eth": bal_eth,
             "balance_wei": bal_wei,
-            "last_updated": datetime.utcnow().strftime("%H:%M:%S UTC")
+            "last_updated": datetime.now(timezone.utc).strftime("%H:%M:%S UTC")
         })
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 500
+    except ValueError:
+        return jsonify(success=False, error="Invalid request or configuration."), 400
+    except Exception:
+        return jsonify(success=False, error="Wallet operation failed; check local configuration and RPC connectivity."), 500
 
 
 @app.route("/api/wallet/generate", methods=["POST"])
@@ -153,8 +208,10 @@ def generate_new_wallet():
             result["signed_message"] = signed_res
             
         return jsonify({"success": True, "data": result})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 500
+    except ValueError:
+        return jsonify(success=False, error="Invalid request or configuration."), 400
+    except Exception:
+        return jsonify(success=False, error="Wallet operation failed; check local configuration and RPC connectivity."), 500
 
 
 @app.route("/api/address/balance", methods=["POST"])
@@ -171,8 +228,8 @@ def check_address_balance():
             return jsonify({"success": False, "error": f"'{target_addr}' is not a valid Ethereum address."}), 400
 
         checksum_addr = config.w3.to_checksum_address(target_addr)
-        bal_eth = balance.get_balance(checksum_addr)
-        bal_wei = str(config.w3.to_wei(bal_eth, "ether"))
+        bal_wei = str(config.w3.eth.get_balance(checksum_addr))
+        bal_eth = float(config.w3.from_wei(int(bal_wei), "ether"))
         
         return jsonify({
             "success": True,
@@ -182,8 +239,10 @@ def check_address_balance():
             "network": "Sepolia Testnet" if config.CHAIN_ID == 11155111 else f"Chain #{config.CHAIN_ID}",
             "query_status": "Success"
         })
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 500
+    except ValueError:
+        return jsonify(success=False, error="Invalid request or configuration."), 400
+    except Exception:
+        return jsonify(success=False, error="Wallet operation failed; check local configuration and RPC connectivity."), 500
 
 
 @app.route("/api/transaction/estimate-gas", methods=["POST"])
@@ -192,7 +251,7 @@ def estimate_transaction_gas():
     try:
         req_data = request.get_json() or {}
         to_addr = req_data.get("to_address")
-        value_eth = float(req_data.get("value_in_ether", 0))
+        value_eth = parse_amount(req_data.get("value_in_ether"))
         from_addr = req_data.get("from_address", config.ACCOUNT_ADDRESS)
         
         if not to_addr or not Web3.is_address(to_addr):
@@ -206,10 +265,7 @@ def estimate_transaction_gas():
             "value": value_wei
         }
 
-        try:
-            estimated_gas = config.w3.eth.estimate_gas(tx_param)
-        except Exception:
-            estimated_gas = 21000  # Default standard transfer gas limit
+        estimated_gas = config.w3.eth.estimate_gas(tx_param)
 
         gas_price = config.w3.eth.gas_price
         est_fee_wei = estimated_gas * gas_price
@@ -222,8 +278,10 @@ def estimate_transaction_gas():
             "gas_price_gwei": round(float(config.w3.from_wei(gas_price, "gwei")), 2),
             "estimated_fee_eth": est_fee_eth
         })
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 500
+    except ValueError:
+        return jsonify(success=False, error="Invalid request or configuration."), 400
+    except Exception:
+        return jsonify(success=False, error="Wallet operation failed; check local configuration and RPC connectivity."), 500
 
 
 @app.route("/api/transaction/create", methods=["POST"])
@@ -232,9 +290,9 @@ def create_tx_payload():
     try:
         req_data = request.get_json() or {}
         to_addr = req_data.get("to_address", "").strip()
-        value_eth = float(req_data.get("value_in_ether", 0))
+        value_eth = parse_amount(req_data.get("value_in_ether"))
         is_eip1559 = req_data.get("is_eip1559", True)
-        sender_addr = req_data.get("from_address", config.ACCOUNT_ADDRESS)
+        sender_addr = config.ACCOUNT_ADDRESS
         
         if not to_addr or not Web3.is_address(to_addr):
             return jsonify({"success": False, "error": "Invalid recipient address."}), 400
@@ -254,6 +312,8 @@ def create_tx_payload():
         for k, v in tx_payload.items():
             if isinstance(v, bytes):
                 formatted_tx[k] = "0x" + v.hex() if v else "0x"
+            elif isinstance(v, int):
+                formatted_tx[k] = str(v)
             else:
                 formatted_tx[k] = v
 
@@ -262,11 +322,13 @@ def create_tx_payload():
             "transaction": formatted_tx,
             "from": sender_addr,
             "to": formatted_tx.get("to"),
-            "value_eth": value_eth,
+            "value_eth": str(value_eth),
             "chain_id": config.CHAIN_ID
         })
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 500
+    except ValueError:
+        return jsonify(success=False, error="Invalid request or configuration."), 400
+    except Exception:
+        return jsonify(success=False, error="Wallet operation failed; check local configuration and RPC connectivity."), 500
 
 
 @app.route("/api/transaction/sign", methods=["POST"])
@@ -275,12 +337,12 @@ def sign_tx():
     try:
         req_data = request.get_json() or {}
         tx_payload = req_data.get("transaction")
-        pk = req_data.get("private_key") or config.PRIVATE_KEY
+        pk = config.PRIVATE_KEY
         
         if not tx_payload:
             return jsonify({"success": False, "error": "Transaction payload is required."}), 400
 
-        signed_tx = wallet_utils.sign_transaction(tx_payload, pk)
+        signed_tx = wallet_utils.sign_transaction(normalize_transaction(tx_payload), pk)
         
         return jsonify({
             "success": True,
@@ -288,8 +350,10 @@ def sign_tx():
             "raw_transaction": "0x" + signed_tx.raw_transaction.hex(),
             "signing_status": "Signed Successfully"
         })
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 500
+    except ValueError:
+        return jsonify(success=False, error="Invalid request or configuration."), 400
+    except Exception:
+        return jsonify(success=False, error="Wallet operation failed; check local configuration and RPC connectivity."), 500
 
 
 @app.route("/api/transaction/broadcast", methods=["POST"])
@@ -300,12 +364,12 @@ def sign_and_send_tx():
         req_data = request.get_json() or {}
         tx_payload = req_data.get("transaction")
         signed_raw_hex = req_data.get("signed_raw_transaction") or req_data.get("raw_transaction")
-        pk = req_data.get("private_key") or config.PRIVATE_KEY
+        pk = config.PRIVATE_KEY
 
         # If tx_payload is not provided, but to_address and value_in_ether are provided, create payload
         if not tx_payload and not signed_raw_hex:
             to_addr = req_data.get("to_address")
-            val_eth = float(req_data.get("value_in_ether", 0))
+            val_eth = parse_amount(req_data.get("value_in_ether"))
             is_eip1559 = req_data.get("is_eip1559", True)
 
             if not to_addr or not Web3.is_address(to_addr):
@@ -317,30 +381,35 @@ def sign_and_send_tx():
                 is_eip1559=is_eip1559
             )
 
-        if signed_raw_hex:
-            raw_bytes = bytes.fromhex(signed_raw_hex.replace("0x", ""))
-            tx_hash_bytes = config.w3.eth.send_raw_transaction(raw_bytes)
-            tx_hash_hex = config.w3.to_hex(tx_hash_bytes)
-            signed_hash = tx_hash_hex
-        else:
-            signed_tx = wallet_utils.sign_transaction(tx_payload, pk)
-            tx_hash_hex = wallet_utils.send_transaction(signed_tx)
-            signed_hash = signed_tx.hash.hex()
+        if not tx_payload:
+            return jsonify(success=False, error="Transaction payload is required for broadcast."), 400
+        tx_payload = normalize_transaction(tx_payload)
+        signed_tx = wallet_utils.sign_transaction(tx_payload, pk)
+        expected_raw = "0x" + signed_tx.raw_transaction.hex()
+        if signed_raw_hex and signed_raw_hex.lower() != expected_raw.lower():
+            return jsonify(success=False, error="Signed transaction does not match the confirmed payload."), 400
+        tx_hash_hex = wallet_utils.send_transaction(signed_tx)
+        signed_hash = signed_tx.hash.hex()
 
         to_recipient = tx_payload.get("to") if tx_payload else req_data.get("to_address", "Unknown")
         val_wei = tx_payload.get("value", 0) if tx_payload else 0
-        val_eth = float(config.w3.from_wei(val_wei, "ether")) if val_wei else float(req_data.get("value_in_ether", 0))
+        val_eth = float(config.w3.from_wei(val_wei, "ether"))
 
         # Record in persistent history
-        history.save_transaction({
+        history_saved = True
+        try:
+            history.save_transaction({
             "tx_hash": tx_hash_hex,
             "from": config.ACCOUNT_ADDRESS,
             "to": to_recipient,
             "amount_eth": val_eth,
-            "status": "SUCCESS",
+            "status": "PENDING",
             "block_number": "Pending",
             "network": "Sepolia Testnet" if config.CHAIN_ID == 11155111 else f"Chain #{config.CHAIN_ID}"
-        })
+            })
+        except (OSError, ValueError):
+            history_saved = False
+            app.logger.warning("Transaction broadcast but local history could not be saved.")
 
         return jsonify({
             "success": True,
@@ -349,15 +418,18 @@ def sign_and_send_tx():
             "sender": config.ACCOUNT_ADDRESS,
             "receiver": to_recipient,
             "amount": val_eth,
-            "status": "Broadcasted Success"
+            "status": "Broadcasted Success",
+            "history_saved": history_saved
         })
     except Exception as e:
         err_msg = str(e)
+        if isinstance(e, ValueError):
+            return jsonify(success=False, error="Invalid transaction input or network."), 400
         if "insufficient funds" in err_msg.lower():
             err_msg = "Insufficient balance in account to cover transfer amount + gas fee."
         elif "nonce too low" in err_msg.lower():
             err_msg = "Transaction nonce too low. Please retry to sync account nonce."
-        return jsonify({"success": False, "error": err_msg}), 500
+        return jsonify({"success": False, "error": err_msg if err_msg.startswith(("Insufficient balance", "Transaction nonce")) else "Wallet operation failed; check RPC connectivity."}), 500
 
 
 @app.route("/api/transaction/receipt/<tx_hash>", methods=["GET"])
@@ -375,6 +447,8 @@ def get_receipt(tx_hash=None):
         if not tx_hash.startswith("0x"):
             tx_hash = f"0x{tx_hash}"
 
+        if not re.fullmatch(r"0x[0-9a-fA-F]{64}", tx_hash):
+            return jsonify(success=False, error="Invalid transaction hash."), 400
         receipt = wallet_utils.get_receipt(tx_hash, timeout=10)
         status_code = receipt.get("status")
         gas_used = receipt.get("gasUsed", 0)
@@ -402,17 +476,18 @@ def get_receipt(tx_hash=None):
             "tx_hash": formatted["transaction_hash"],
             "from": receipt.get("from"),
             "to": receipt.get("to"),
-            "amount_eth": 0.0,
             "status": status_str,
             "block_number": receipt.get("blockNumber")
         })
 
         return jsonify({"success": True, "receipt": formatted})
+    except TimeoutError:
+        return jsonify(success=False, status="PENDING", error="Transaction pending block confirmation."), 404
     except Exception as e:
         err_msg = str(e)
         if "not found" in err_msg.lower():
             return jsonify({"success": False, "status": "PENDING", "error": "Transaction pending block confirmation."}), 404
-        return jsonify({"success": False, "error": err_msg}), 500
+        return jsonify({"success": False, "error": err_msg if err_msg.startswith(("Insufficient balance", "Transaction nonce")) else "Wallet operation failed; check RPC connectivity."}), 500
 
 
 @app.route("/api/transactions", methods=["GET"])
@@ -421,8 +496,10 @@ def get_transactions():
     try:
         txs = history.load_history()
         return jsonify({"success": True, "transactions": txs, "total": len(txs)})
-    except Exception as e:
-        return jsonify({"success": False, "error": str(e)}), 500
+    except ValueError:
+        return jsonify(success=False, error="Invalid request or configuration."), 400
+    except Exception:
+        return jsonify(success=False, error="Wallet operation failed; check local configuration and RPC connectivity."), 500
 
 
 if __name__ == "__main__":
@@ -431,4 +508,4 @@ if __name__ == "__main__":
     print(f"  GENESIS QUANTUM - WEB3 WALLET BACKEND SERVING ON 5000")
     print(f"  Access Dashboard at: http://127.0.0.1:{port}")
     print(f"=======================================================\n")
-    app.run(host="0.0.0.0", port=port, debug=True)
+    app.run(host="127.0.0.1", port=port, debug=False)

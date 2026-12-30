@@ -6,18 +6,17 @@ Ensures dependencies are present and starts the Flask web app on http://127.0.0.
 import sys
 import subprocess
 import os
+from pathlib import Path
 
 def ensure_dependencies():
     """Checks and installs missing requirements."""
-    required = ["flask", "flask_cors", "web3", "eth_account", "dotenv"]
+    required = ["flask", "web3", "eth_account", "dotenv"]
     missing = []
     
     for pkg in required:
         try:
             if pkg == "dotenv":
                 import dotenv
-            elif pkg == "flask_cors":
-                import flask_cors
             elif pkg == "eth_account":
                 import eth_account
             else:
@@ -27,7 +26,7 @@ def ensure_dependencies():
             
     if missing:
         print(f"Installing missing dependencies: {missing}...")
-        subprocess.check_call([sys.executable, "-m", "pip", "install", "-r", "requirements.txt"])
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "-r", str(Path(__file__).resolve().with_name("requirements.txt"))])
 
 def main():
     print("\n" + "=" * 65)
@@ -43,7 +42,7 @@ def main():
     print(f"  Access 3D Quantum UI at: http://127.0.0.1:{port}")
     print("Press Ctrl+C to stop.\n")
     
-    app.run(host="0.0.0.0", port=port, debug=False)
+    app.run(host="127.0.0.1", port=port, debug=False)
 
 if __name__ == "__main__":
     main()

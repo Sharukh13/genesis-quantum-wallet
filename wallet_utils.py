@@ -20,6 +20,8 @@ def sign_transaction(raw_tx: dict, private_key: str = None):
     Returns:
         SignedTransaction:eth_account SignedTransaction object with raw_transaction attribute.
     """
+    if raw_tx.get("chainId") != config.CHAIN_ID:
+        raise ValueError("Transaction chain does not match configured network.")
     key = private_key or config.PRIVATE_KEY
     if not key.startswith("0x"):
         key = f"0x{key}"
@@ -41,6 +43,9 @@ def send_transaction(signed_tx, w3_instance: Web3 = None) -> str:
     """
     provider = w3_instance or config.w3
     
+    if provider.eth.chain_id != config.CHAIN_ID:
+        raise ValueError("RPC chain does not match configured network.")
+
     # Handle signed_tx whether it's a SignedTransaction object or raw bytes
     raw_bytes = getattr(signed_tx, "raw_transaction", signed_tx)
     

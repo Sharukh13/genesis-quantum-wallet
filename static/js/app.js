@@ -9,8 +9,7 @@ document.addEventListener('DOMContentLoaded', () => {
         rpcUrl: '',
         chainId: null,
         accountAddress: '',
-        privateKey: '',
-        isPrivateKeyVisible: false,
+        txRevision: 0,
         stashedTxPayload: null,
         signedRawTxHex: null,
         particleCount: 2000,
@@ -46,7 +45,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 method: method,
                 headers: { 'Content-Type': 'application/json' }
             };
-            if (body) options.body = JSON.stringify(body);
+            if (method === 'POST') options.body = JSON.stringify(body || {});
 
             const response = await fetch(url, options);
             const data = await response.json();
@@ -277,11 +276,21 @@ document.addEventListener('DOMContentLoaded', () => {
         const closeBtn = document.getElementById('btn-close-modal');
         const cancelBtn = document.getElementById('btn-cancel-tx');
         const confirmBroadcastBtn = document.getElementById('btn-confirm-broadcast');
+        for (const input of document.querySelectorAll('#tx-to-address, #tx-value-eth, input[name="tx-type"]')) {
+            input.addEventListener('input', () => {
+                state.txRevision++;
+                state.stashedTxPayload = null;
+                state.signedRawTxHex = null;
+                document.getElementById('btn-sign-tx').disabled = true;
+                document.getElementById('tx-payload-json').textContent = 'Build a new payload.';
+                modal.classList.remove('active');
+            });
+        }
 
         if (openBtn) {
             openBtn.addEventListener('click', async () => {
                 const toAddr = document.getElementById('tx-to-address').value.trim();
-                const valEth = parseFloat(document.getElementById('tx-value-eth').value);
+                const valEth = document.getElementById('tx-value-eth').value.trim();
                 const isEip1559 = document.querySelector('input[name="tx-type"]:checked').value === 'eip1559';
 
                 if (!toAddr) {
@@ -294,6 +303,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     openBtn.disabled = true;
                     openBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> BUILDING PAYLOAD...';
 
+                    const revision = state.txRevision;
                     const res = await apiRequest('/api/transaction/create', 'POST', {
                         to_address: toAddr,
                         value_in_ether: valEth,
@@ -303,7 +313,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     openBtn.disabled = false;
                     openBtn.innerHTML = '<i class="fa-solid fa-tower-broadcast"></i> SIGN & BROADCAST TRANSACTION';
 
+                    if (revision !== state.txRevision) return;
                     if (res.success && res.transaction) {
+                        state.signedRawTxHex = null;
                         state.stashedTxPayload = res.transaction;
                         document.getElementById('tx-payload-json').innerText = JSON.stringify(res.transaction, null, 2);
                         document.getElementById('btn-sign-tx').disabled = false;
@@ -315,7 +327,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 const dest = state.stashedTxPayload.to || toAddr;
                 const valWei = state.stashedTxPayload.value || 0;
-                const displayEth = valWei ? (valWei / 1e18).toFixed(6) : valEth.toFixed(6);
+                const wei = BigInt(valWei);
+                const fraction = (wei % 1000000000000000000n).toString().padStart(18, '0').replace(/0+$/, '');
+                const displayEth = (wei / 1000000000000000000n).toString() + (fraction ? '.' + fraction : '');
 
                 document.getElementById('modal-from').innerText = state.accountAddress;
                 document.getElementById('modal-to').innerText = dest;
@@ -351,29 +365,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 loadTransactionHistory();
                 triggerQuantumPulse();
                 showToast('Dashboard Data Refreshed!', 'info');
-            });
-        }
-
-        // Toggle Private Key Visibility
-        const togglePkBtn = document.getElementById('btn-toggle-wallet-pk');
-        if (togglePkBtn) {
-            togglePkBtn.addEventListener('click', async () => {
-                const pkInput = document.getElementById('wallet-private-key');
-                if (!state.isPrivateKeyVisible) {
-                    const res = await apiRequest('/api/wallet?show_pk=true');
-                    if (res.success && res.data) {
-                        state.privateKey = res.data.private_key;
-                        pkInput.type = 'text';
-                        pkInput.value = state.privateKey;
-                        state.isPrivateKeyVisible = true;
-                        togglePkBtn.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
-                    }
-                } else {
-                    pkInput.type = 'password';
-                    pkInput.value = '••••••••••••••••••••••••••••••••••••';
-                    state.isPrivateKeyVisible = false;
-                    togglePkBtn.innerHTML = '<i class="fa-solid fa-eye"></i>';
-                }
             });
         }
 
@@ -462,7 +453,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (estGasBtn) {
             estGasBtn.addEventListener('click', async () => {
                 const toAddr = document.getElementById('tx-to-address').value.trim();
-                const valEth = parseFloat(document.getElementById('tx-value-eth').value);
+                const valEth = document.getElementById('tx-value-eth').value.trim();
 
                 if (!toAddr) {
                     showToast('Enter recipient address.', 'error');
@@ -495,7 +486,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (buildTxBtn) {
             buildTxBtn.addEventListener('click', async () => {
                 const toAddr = document.getElementById('tx-to-address').value.trim();
-                const valEth = parseFloat(document.getElementById('tx-value-eth').value);
+                const valEth = document.getElementById('tx-value-eth').value.trim();
                 const isEip1559 = document.querySelector('input[name="tx-type"]:checked').value === 'eip1559';
 
                 if (!toAddr) {
@@ -504,15 +495,20 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 buildTxBtn.disabled = true;
+                const revision = ++state.txRevision;
+                state.stashedTxPayload = null;
+                state.signedRawTxHex = null;
                 const res = await apiRequest('/api/transaction/create', 'POST', {
                     to_address: toAddr,
                     value_in_ether: valEth,
                     is_eip1559: isEip1559
                 });
                 buildTxBtn.disabled = false;
+                if (revision !== state.txRevision) return;
 
                 if (res.success && res.transaction) {
-                    state.stashedTxPayload = res.transaction;
+                    state.signedRawTxHex = null;
+                        state.stashedTxPayload = res.transaction;
                     document.getElementById('tx-payload-json').innerText = JSON.stringify(res.transaction, null, 2);
 
                     document.getElementById('btn-sign-tx').disabled = false;
@@ -534,10 +530,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (!state.stashedTxPayload) return;
 
                 signTxBtn.disabled = true;
+                const revision = state.txRevision;
                 const res = await apiRequest('/api/transaction/sign', 'POST', {
                     transaction: state.stashedTxPayload
                 });
                 signTxBtn.disabled = false;
+                if (revision !== state.txRevision) return;
 
                 if (res.success && res.raw_transaction) {
                     state.signedRawTxHex = res.raw_transaction;
@@ -643,8 +641,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     async function broadcastTransaction() {
+        if (!state.stashedTxPayload) {
+            showToast('Build and confirm a fresh transaction first.', 'error');
+            return;
+        }
         const toAddr = document.getElementById('tx-to-address').value.trim();
-        const valEth = parseFloat(document.getElementById('tx-value-eth').value);
+        const valEth = document.getElementById('tx-value-eth').value.trim();
         const isEip1559 = document.querySelector('input[name="tx-type"]:checked').value === 'eip1559';
 
         setWizardStep(4);
@@ -661,6 +663,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const res = await apiRequest('/api/transaction/send', 'POST', payload);
 
         if (res.success && res.tx_hash) {
+            state.txRevision++;
+            state.stashedTxPayload = null;
+            state.signedRawTxHex = null;
+            document.getElementById('btn-sign-tx').disabled = true;
             setWizardStep(5);
             showToast('Tx Broadcasted Successfully! Hash: ' + res.tx_hash.substring(0, 16) + '...', 'success');
             
@@ -673,6 +679,10 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
             showToast('Transfer Failed: ' + (res.error || 'Check balance and parameters'), 'error');
         }
+    }
+
+    function escapeHtml(value) {
+        return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[ch]));
     }
 
     async function loadTransactionHistory() {
@@ -698,15 +708,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
             html += `
                 <tr>
-                    <td>${tx.id || idx + 1}</td>
-                    <td>${tx.timestamp || '--'}</td>
-                    <td><span class="glow-cyan">${hashShort}</span></td>
-                    <td>${fromShort}</td>
-                    <td>${toShort}</td>
-                    <td>${tx.amount_eth ? tx.amount_eth.toFixed(6) : '0.000000'}</td>
-                    <td><span class="status-badge-sm ${statusClass}">${tx.status}</span></td>
+                    <td>${escapeHtml(tx.id || idx + 1)}</td>
+                    <td>${escapeHtml(tx.timestamp || '--')}</td>
+                    <td><span class="glow-cyan">${escapeHtml(hashShort)}</span></td>
+                    <td>${escapeHtml(fromShort)}</td>
+                    <td>${escapeHtml(toShort)}</td>
+                    <td>${tx.amount_eth ? Number(tx.amount_eth).toFixed(6) : '0.000000'}</td>
+                    <td><span class="status-badge-sm ${statusClass}">${escapeHtml(tx.status)}</span></td>
                     <td>
-                        <a href="https://sepolia.etherscan.io/tx/${tx.tx_hash}" target="_blank" class="btn-text-link">
+                        <a href="https://sepolia.etherscan.io/tx/${encodeURIComponent(tx.tx_hash || '')}" target="_blank" rel="noopener noreferrer" class="btn-text-link">
                             <i class="fa-solid fa-arrow-up-right-from-square"></i>
                         </a>
                     </td>
@@ -721,10 +731,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 recHtml += `
                     <div class="info-item">
                         <div>
-                            <div class="info-title">To: ${tx.to ? tx.to.substring(0, 10) : '0x...'}...</div>
-                            <small class="dash-card-sub">${tx.timestamp}</small>
+                            <div class="info-title">To: ${escapeHtml(tx.to ? tx.to.substring(0, 10) : '0x...')}...</div>
+                            <small class="dash-card-sub">${escapeHtml(tx.timestamp)}</small>
                         </div>
-                        <span class="info-val glow-cyan">${tx.amount_eth ? tx.amount_eth.toFixed(4) : '0.0000'} ETH</span>
+                        <span class="info-val glow-cyan">${tx.amount_eth ? Number(tx.amount_eth).toFixed(4) : '0.0000'} ETH</span>
                     </div>
                 `;
             });
@@ -754,9 +764,10 @@ document.addEventListener('DOMContentLoaded', () => {
         toast.className = `toast ${type}`;
         toast.innerHTML = `
             <i class="fa-solid ${type === 'error' ? 'fa-triangle-exclamation' : 'fa-circle-check'}"></i>
-            <span>${message}</span>
+            <span></span>
         `;
 
+        toast.querySelector('span').textContent = message;
         container.appendChild(toast);
 
         setTimeout(() => {

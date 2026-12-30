@@ -221,12 +221,7 @@
                                     <label>Private Key</label>
                                     <div class="copy-field">
                                         <input type="password" id="wallet-private-key" readonly value="••••••••••••••••••••••••••••••••••••">
-                                        <button class="btn-toggle" id="btn-toggle-wallet-pk" title="Show/Hide Private Key">
-                                            <i class="fa-solid fa-eye"></i>
-                                        </button>
-                                        <button class="btn-copy" onclick="copyToClipboard('wallet-private-key')">
-                                            <i class="fa-regular fa-copy"></i>
-                                        </button>
+                                        <span class="info-title">Stored locally; never returned by API.</span>
                                     </div>
                                 </div>
 
@@ -370,12 +365,12 @@
 
                                 <div class="field-group">
                                     <label>Recipient Address (To)</label>
-                                    <input type="text" id="tx-to-address" class="cyber-input" placeholder="0x..." value="0x000000000000000000000000000000000000dEaD">
+                                    <input type="text" id="tx-to-address" class="cyber-input" placeholder="0x..." >
                                 </div>
 
                                 <div class="field-group">
                                     <label>Amount (ETH)</label>
-                                    <input type="number" id="tx-value-eth" class="cyber-input" step="0.0001" value="0.0001" placeholder="0.001">
+                                    <input type="number" id="tx-value-eth" class="cyber-input" step="any" min="0" placeholder="0.001">
                                 </div>
 
                                 <div class="field-group">

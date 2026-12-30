@@ -162,7 +162,7 @@ def main():
         elif choice == "6":
             menu_check_receipt()
         elif choice == "7":
-            config.print_config_summary(show_private_key=True)
+            config.print_config_summary()
         elif choice == "0":
             print("\nExiting Genesis Quantum Wallet. Goodbye!")
             sys.exit(0)

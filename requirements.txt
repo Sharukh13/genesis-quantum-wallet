@@ -1,5 +1,4 @@
-web3
-eth-account
-python-dotenv
-flask
-flask-cors
+web3==8.0.0
+eth-account==0.14.0
+python-dotenv==1.2.2
+flask==3.1.3

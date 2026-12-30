@@ -29,7 +29,7 @@ if not PRIVATE_KEY:
 try:
     CHAIN_ID = int(CHAIN_ID_STR)
 except ValueError:
-    CHAIN_ID = 11155111
+    raise ValueError("CHAIN_ID must be a valid integer.") from None
 
 # Format private key properly
 if not PRIVATE_KEY.startswith("0x"):
@@ -38,18 +38,18 @@ if not PRIVATE_KEY.startswith("0x"):
 # Function to find working Web3 provider
 def initialize_web3_provider():
     primary_url = ENV_RPC_URL
-    rpc_list = [primary_url] + [url for url in FALLBACK_RPC_PROVIDERS if url != primary_url]
+    rpc_list = [primary_url] + ([url for url in FALLBACK_RPC_PROVIDERS if url != primary_url] if CHAIN_ID == 11155111 else [])
     
     for url in rpc_list:
         try:
-            provider = Web3(Web3.HTTPProvider(url))
-            if provider.is_connected():
+            provider = Web3(Web3.HTTPProvider(url, request_kwargs={"timeout": 5}))
+            if provider.is_connected() and provider.eth.chain_id == CHAIN_ID:
                 return provider, url
         except Exception:
             continue
             
     # Fallback default
-    return Web3(Web3.HTTPProvider(primary_url)), primary_url
+    return Web3(Web3.HTTPProvider(primary_url, request_kwargs={"timeout": 5})), primary_url
 
 w3, RPC_URL = initialize_web3_provider()
 
@@ -58,21 +58,28 @@ try:
     ACCOUNT = Account.from_key(PRIVATE_KEY)
     ACCOUNT_ADDRESS = ACCOUNT.address
 except Exception as e:
-    raise ValueError(f"Failed to derive Ethereum account from PRIVATE_KEY: {e}")
+    raise ValueError("Invalid PRIVATE_KEY in local configuration.") from None
+
+
+def network_connected():
+    """Require both RPC connectivity and the configured network."""
+    try:
+        return w3.is_connected() and w3.eth.chain_id == CHAIN_ID
+    except Exception:
+        return False
 
 
 def print_config_summary(show_private_key: bool = False):
     """Prints a summary of the current configuration and connection status."""
-    connected = w3.is_connected()
+    connected = network_connected()
     print("=" * 60)
     print(" GENESIS QUANTUM - Wallet Configuration Status")
     print("=" * 60)
-    print(f"  RPC Endpoint : {RPC_URL}")
+    print("  RPC Endpoint : configured locally")
     print(f"  Chain ID     : {CHAIN_ID}")
     print(f"  Connected    : {'[SUCCESS] Yes' if connected else '[FAILED] No'}")
     print(f"  Public Addr  : {ACCOUNT_ADDRESS}")
-    if show_private_key:
-        print(f"  Private Key  : {PRIVATE_KEY}")
+    # Never print the loaded signing key.
     print("=" * 60)
 
 
